@@ -149,7 +149,7 @@ window.TideStage=(()=>{
     function paint(t){
       if(!active)return;
       const dt=prev?Math.min(.18,(t-prev)/1000):0;prev=t;
-      const frozen=task?.paused||document.visibilityState==="hidden";
+      const frozen=task?.paused||document.visibilityState==="hidden"||!!(task&&document.querySelector("dialog[open]"));
       if(!frozen)clock+=dt*(task?.speed||1);
       let f={packets:[],shots:[],impacts:[],poses:{},surge:0,delivery:0};
       if(task){

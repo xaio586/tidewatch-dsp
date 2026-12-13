@@ -87,7 +87,7 @@ window.TideGame=(()=>{
   }
   function dock(e){
     const paint=sceneDefault(),running=playing||g.phase!=="prep",originalScope=paint&&g.round===0;
-    return '<div class="td-board '+(paint?"illustrated":"models")+'" aria-label="战斗区域"><div class="td-original" aria-hidden="true"></div>'+(!paint?'<div class="td-world" id="tdWorld"></div>':'<div class="td-painted-crew">'+["clock","prism","notch"].map((id,i)=>btn("piece",M[id].name,idAttr(id),"spot spot"+i)).join("")+'</div>')+sidebar(e,paint)+
+    return '<div class="td-board '+(paint?"illustrated":"models")+(g.round===0&&g.phase==="prep"?(g.helpStep?" guide-start":" guide-aim"):"")+'" aria-label="战斗区域"><div class="td-original" aria-hidden="true"></div>'+(!paint?'<div class="td-world" id="tdWorld"></div>':'<div class="td-painted-crew">'+["clock","prism","notch"].map((id,i)=>btn("piece",M[id].name,idAttr(id),"spot spot"+i)).join("")+'</div>')+sidebar(e,paint)+
       (!originalScope?'<div class="td-scope"><b>✦ '+e.w.fp+' Hz 信标</b><span>≈ '+e.w.fs.join(" / ")+' Hz 干扰</span></div>':'')+
       (paint?btn("3d","查看 3D 棋盘","","view-toggle"):btn("camera",paintCamera?"切换自由视角":"返回原画视角","aria-label=\"切换三维棋盘视角\"","view-toggle"))+
       (paint||paintCamera?marker(e):"")+(running?'<div class="td-stagecaption"><b id="tdNarr">'+(g.phase==="done"?"本班已交接":"来波进港")+'</b><progress id="tdTime" max="1" value="0"></progress></div>':slider(e))+shopOnBoard()+
@@ -169,6 +169,9 @@ window.TideGame=(()=>{
   }
   function guide(){
     sheet("第一局怎么玩",'<ol class="td-guide"><li><b>先看颜色</b><p>金色是要交给灯塔的信标，紫色、青色是干扰。第一波只管 8 Hz 和 20 Hz。</p></li><li><b>点圆环的目标</b><p>钟摆员决定采多快，分光员决定一格多少 Hz，消谐员消掉瞄准的频率。先拨到 8，再拨到 20，看底部两个百分数互换。</p></li><li><b>开战，看结果</b><p>点「启动接收」。波头显示剩余幅度，消到零会碎开。灯塔按保留量、干扰和读数结算。</p></li><li><b>第二波开始配队</b><p>点招募牌看购买前后的数值。相同棋子升阶，在场同类相邻会多一层联动。点「已购棋子」可换位、上下场。</p></li></ol><div class="td-actions">'+btn("close","回去试拨","","primary")+btn("coach","用第一条公式试算")+'</div>');
+    const film=document.createElement("details");film.className="td-hint";film.innerHTML='<summary>看 14 秒实机示范 · 六层选频</summary><video controls muted playsinline preload="none" aria-label="六层联动同时消除两条干扰，金色信标抵达灯塔" style="display:block;width:100%;border-radius:6px"></video><p>第 2 波把 20 Hz 和 28 Hz 两条干扰分别对准陷波，留意金色 8 Hz 走到了哪里。</p>';
+    film.addEventListener("toggle",()=>{const v=film.querySelector("video");if(film.open&&!v.hasAttribute("src"))v.src=asset("tide-combat.mp4");if(!film.open)v.pause()});
+    dlg.querySelector(".td-sheetbody").append(film);
   }
   function summary(){
     sheet("六波值守记录",'<p>已完成 '+g.history.length+' 波，其中 '+g.history.filter(v=>v.won).length+' 波达标。有 '+Object.entries(g.marks).filter(([k,m])=>k.endsWith("-new")&&m.correct).length+' 波通过了换数自查。</p><ol>'+g.history.map(h=>'<li>第 '+(h.round+1)+' 波　'+(h.won?"达标":"未达标")+'　信标保留 '+pct(h.keep)+'，残留 '+n(h.spill)+'</li>').join("")+'</ol><div class="td-actions">'+btn("retry","重布最后一波",disabled(!checkpoint))+btn("exam","换数卷面练习")+btn("again","再开一班","","primary")+'</div>');
