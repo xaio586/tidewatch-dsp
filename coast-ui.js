@@ -36,8 +36,9 @@
   function freqDesc(es){return [...new Set(es.map(e=>e.kind==='noise'?(e.fast?'快变信标':'慢变信标'):e.kind==='mirror'?'8 项 · 4 对':e.kind==='reef'?'定点读数':e.endF===e.f?`${e.f} Hz`:`${e.f} → ${e.endF} Hz`))].join(' / ');}
   function thumb(id,enemy=false){return `<img src="${art(id,enemy)}" alt="${esc((enemy?R.foes:R.crew)[id].name)}${enemy?'来敌图鉴':'立绘'}" draggable="false">`;}
   // Keep the full silhouette above the eyes. Tall hats, goggles and antennas need different headroom.
-  const framing={clock:[210,6],prism:[210,5],notch:[210,5],guard:[185,3],fft:[155,2],fir:[210,5],lens:[198,6],pole:[175,2],codec:[210,5]};
-  function bust(id){const [scale,top]=framing[id];return `<span class="bust" data-person="${id}" style="--figure-height:${scale}%;--figure-top:${top}%">${thumb(id)}</span>`;}
+  // Camera position within each full-height illustration for a landscape, shoulder-up crop.
+  const portraitFocus={clock:6.1,prism:7.9,notch:7.9,guard:14.7,fft:16.0,fir:7.3,lens:7.7,pole:12.4,codec:9.1};
+  function bust(id){return `<span class="bust" data-person="${id}" style="--portrait-focus:${portraitFocus[id]}%">${thumb(id)}</span>`;}
   function rail(){const isIntel=tab==='intel';by('intelTab').classList.toggle('active',isIntel);by('unitTab').classList.toggle('active',!isIntel);
     if(!isIntel){const found=R.locate(game,selected),u=found?.unit,id=u?.id||formulaId,c=R.crew[id];by('intel').innerHTML=`<div class="eyebrow">${u?(found.zone==='field'?'已部署':'候补席'):'棋子手册'} · ${u?'★'.repeat(u.star):c.tool}</div><figure class="unit-art">${bust(id)}</figure><h2>${c.name}</h2><p>${c.skill}</p><div class="chunk"><div class="eyebrow">随身公式</div><div class="formula">${c.formula}</div></div><div class="rail-links">${action('folio','看立绘与技能',`data-id="${id}"`)}${u&&game.phase==='prep'?action('manage','调度与升星'):' '}${action('book','本章公式',`data-ch="${c.chapter}"`)}</div>`;return;}
     const list=group(game.waves[game.wave]);const chosen=list[intelIndex]||list[0],e=R.foes[chosen.id],l=chapter(game.lesson);
@@ -86,7 +87,31 @@
   function lessonsPage(){popup('lessons','章节演习',`<p>每章两波。招募、上阵和战斗都与正式局相同。每章单独开局，随时可以回到正式对局。</p><div class="course-list">${lessons.map(l=>action('lesson',`<small>第 ${l.ch} 章</small><b>${l.title}</b>`,`data-ch="${l.ch}"`)).join('')}</div>`);}
   function menu(){popup('menu','航海手册',`<div class="menu-tools">${action('help','新手指南')}${action('lessons','章节演习')}${action('book','随身公式')}${action('gallery','棋子图鉴')}${action('forecast','来敌预报')}</div><h3>平板离线</h3><p id="offstate" class="download-state">${esc(offlineState)}</p>${window.COAST_PORTABLE?'<p class="small">这个文件可以直接断网运行。对局进度保存在当前浏览器。</p>':`<p class="small">联网打开后保存一次，再断网重开同一网址。iPad 可在 Safari 的分享菜单中添加到主屏幕。</p><div class="actions">${action('offline','保存到此设备')}<a class="button-link" download="潮线频站-六波自走棋.html" href="coast-portable.html">下载单文件离线版</a></div>`}<h3>棋盘与声音</h3><div class="menu-tools">${action('sound','声音 · '+(settings.sound?'开':'关'))}${action('quality','省电 · '+(settings.eco?'开':'关'))}${action('resetView','复位视角')}</div><div class="actions">${game.lesson?action('formal','回正式对局','','primary'):action('resetAsk','重新开局')}${action('close','回到棋盘')}</div>`);}
   function offlineText(s){offlineState=s;if(by('offstate'))by('offstate').textContent=s;}
-  let saving=null;async function offline(){if(window.COAST_PORTABLE)return;if(saving)return saving;saving=(async()=>{try{if(!('serviceWorker'in navigator)||!window.isSecureContext)throw Error();const reg=await navigator.serviceWorker.register('./coast-sw.js',{scope:'./'});await navigator.serviceWorker.ready;const sw=reg.active;if(!sw)throw Error();await new Promise((ok,fail)=>{const pipe=new MessageChannel(),timer=setTimeout(()=>{pipe.port1.close();fail();},90000);pipe.port1.onmessage=e=>{clearTimeout(timer);pipe.port1.close();e.data?.ok?ok():fail();};sw.postMessage({type:'cache-coast'},[pipe.port2]);});cached=true;offlineText('已可离线游玩 · 六波、立绘、3D 模型与公式均已保存');}catch{offlineText('此浏览器尚未缓存完成。可重试，或下载单文件离线版。');}finally{saving=null;}})();return saving;}
+  function activeWorker(reg){
+    const worker=reg.installing||reg.waiting||reg.active;
+    if(!worker)return Promise.reject();
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>finish(false),90000);
+      function finish(ok){clearTimeout(timer);worker.removeEventListener('statechange',check);ok?resolve(worker):reject();}
+      function check(){if(worker.state==='activated')finish(true);else if(worker.state==='redundant')finish(false);}
+      worker.addEventListener('statechange',check);check();
+    });
+  }
+  let saving=null;
+  async function offline(){
+    if(window.COAST_PORTABLE)return;
+    if(saving)return saving;
+    saving=(async()=>{
+      try{
+        if(!('serviceWorker'in navigator)||!window.isSecureContext)throw Error();
+        const reg=await navigator.serviceWorker.register('./coast-sw.js',{scope:'./'});
+        const sw=await activeWorker(reg);
+        await new Promise((ok,fail)=>{const pipe=new MessageChannel(),timer=setTimeout(()=>{pipe.port1.close();fail();},90000);pipe.port1.onmessage=e=>{clearTimeout(timer);pipe.port1.close();e.data?.ok?ok():fail();};sw.postMessage({type:'cache-coast'},[pipe.port2]);});
+        cached=true;offlineText('已可离线游玩 · 六波、立绘、3D 模型与公式均已保存');
+      }catch{offlineText('此浏览器尚未缓存完成。可重试，或下载单文件离线版。');}
+    })();
+    try{return await saving;}finally{saving=null;}
+  }
   function swapMode(which,newRun){close();use(which,newRun);render();if(game.phase==='result')result();else if(game.phase==='end')finish();else if(game.lesson)ribbon(`第 ${game.lesson} 章演习`,chapter(game.lesson).title);}
   function handle(b){const op=b.dataset.do,id=b.dataset.id,i=Number(b.dataset.i),ch=Number(b.dataset.ch);
     switch(op){
