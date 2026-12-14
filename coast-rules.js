@@ -24,6 +24,17 @@
   };
   const bonds={select:{name:'选频',roles:['prism','notch'],how:'分光员认出目标，消谐员命中同一频率。',stages:['锁定一个频率','换频后可改瞄','每人同时开双环']},fft:{name:'蝶形',roles:['prism','fft'],how:'蝶算员和分光员共同读完一批数据。',stages:['加快频谱计算','两组数据并行','连续批次流水处理']},fold:{name:'对称配对',roles:['clock','fir'],how:'延迟员与织窗员完成一组首尾对称的卷积。',stages:['四组共用四个权重','两批交叠处理','并行吞吐再提高']},mean:{name:'同步观测',roles:['guard','guard'],how:'两名接收员在同一时刻独立测量，再合并结果。',stages:['双路平均','更快完成读数','并行接收更多批次']}};
   const levelCost=[0,2,4,6];
+  const waveSupplies=[2,4,7,10,11,12],lessonSupplies=[5,8];
+  function supplies(s,wave){return (s.lesson?lessonSupplies:waveSupplies)[wave]??0;}
+  function levelPrice(s){return levelCost[s.level]??null;}
+  function migrateEconomy(s){
+    if(s.economy===2)return 0;
+    const previous=s.lesson?(s.economy===1?[5,6]:[5,4]):(s.economy===1?[2,4,6,7,8,9]:[2,3,3,4,4,5]);
+    let credit=0;
+    if(s.phase!=='end')for(let w=1;w<=s.wave;w++)credit+=supplies(s,w)-previous[w];
+    s.coins+=credit;s.economy=2;delete s.levelSince;
+    return credit;
+  }
   const capacity=state=>Math.min(5,state.level+1);
   function random(state){let x=state.rng>>>0;x^=x<<13;x^=x>>>17;x^=x<<5;state.rng=x>>>0;return state.rng/4294967296;}
   function shuffled(state,items){const list=[...items];for(let i=list.length-1;i>0;i--){const j=Math.floor(random(state)*(i+1));[list[i],list[j]]=[list[j],list[i]];}return list;}
@@ -37,7 +48,7 @@
     let at=.55,twinIndex=0;const entries=list.map((kind,i)=>{
       const species=foes[kind];const paired=kind==='twins'&&twinIndex++%2===1;
       if(i)at+=paired?0:kind==='burst'?.98:1.85;
-      const f=kind==='twins'?(lesson?.ch===4?(paired?20:19):(paired?28:16)):kind==='burst'&&w>=3&&i%2?19:species.f;
+      const f=kind==='twins'&&lesson?.ch===4?(w?(paired?15.5:14.5):(paired?12:10)):kind==='twins'?(paired?28:16):lesson?.ch===1&&w?20:kind==='burst'&&w>=3&&i%2?19:species.f;
       const endF=kind==='drift'||kind==='boss'?(f===16?24:28):f;
       return {id:`w${w}-${i}`,kind,lane:i%3,at,life:species.life+(lesson?.5:0),max:lesson?Math.max(3,Math.round(species.hp*(w?.82:.42))):Math.round(species.hp*(w===5?1.14:1)),f,endF,fast:kind==='noise'&&(w%2===0||i%2===1)};
     });return entries;});}
@@ -48,20 +59,61 @@
     return store;
   }
   function fresh(seed,lesson=null){
-    const s={version:2,rng:(seed>>>0)||7007,seed:(seed>>>0)||7007,lesson:lesson?.ch||0,level:lesson?Math.max(...lesson.shop.map(k=>crew[k].fee)):1,wave:0,coins:lesson?5:2,hull:9,phase:'prep',field:Array(5).fill(null),bench:Array(6).fill(null),nextId:1,stacks:{select:0,fft:0,fold:0,mean:0},frozen:false,history:[],shop:[]};
-    s.waves=manifest(s,lesson);s.shop=lesson?shopRoll(s):['prism','notch','guard','clock'];return s;
+    const s={version:2,rng:(seed>>>0)||7007,seed:(seed>>>0)||7007,lesson:lesson?.ch||0,level:lesson?Math.max(...lesson.shop.map(k=>crew[k].fee)):1,wave:0,coins:lesson?lessonSupplies[0]:waveSupplies[0],hull:9,phase:'prep',field:Array(5).fill(null),bench:Array(6).fill(null),nextId:1,stacks:{select:0,fft:0,fold:0,mean:0},frozen:false,history:[],shop:[]};
+    s.economy=2;s.waves=manifest(s,lesson);s.shop=lesson?shopRoll(s):['prism','notch','guard','clock'];return s;
   }
   function locate(s,uid){for(const zone of ['field','bench']){const index=s[zone].findIndex(v=>v?.uid===uid);if(index>=0)return {zone,index,unit:s[zone][index]};}return null;}
-  function enabled(s,b){const members=s.field.filter(Boolean).map(v=>v.id);return bonds[b].roles.every(id=>{const i=members.indexOf(id);if(i<0)return false;members.splice(i,1);return true;});}
-  function buy(s,index){if(s.phase!=='prep')return;const id=s.shop[index],slot=s.bench.indexOf(null);if(!crew[id]||s.coins<crew[id].fee||slot<0)return;const u={uid:'u'+s.nextId++,id,star:1};s.coins-=crew[id].fee;s.bench[slot]=u;s.shop[index]=null;return u;}
+  function enabled(s,b){
+    const members=s.field.filter(Boolean).map(v=>v.id);
+    if(!bonds[b].roles.every(id=>{const i=members.indexOf(id);if(i<0)return false;members.splice(i,1);return true;}))return false;
+    if(b==='mean'&&window.CoastGuide){
+      const station=window.CoastGuide.station(s);
+      if(station.ch===10)return station.instrument.evaluate(station.w,station.picks).processing.parallel;
+    }
+    return true;
+  }
+  function copies(s,id,star=1){return [...s.field,...s.bench].filter(u=>u&&u.id===id&&u.star===star);}
+  // Old saves used two copies per upgrade. Keep their actual sale value on migration.
+  function refund(u){return u.invested??crew[u.id].fee*2**(u.star-1);}
+  function canBuy(s,id){return s.phase==='prep'&&!!crew[id]&&s.coins>=crew[id].fee&&(s.bench.includes(null)||copies(s,id).length>=2);}
+  function combine(s,group,events){
+    const [keeper,...spent]=group;
+    keeper.invested=group.reduce((sum,u)=>sum+refund(u),0);
+    keeper.star++;
+    for(const u of spent){const src=locate(s,u.uid);if(src)s[src.zone][src.index]=null;}
+    events.push({uid:keeper.uid,id:keeper.id,star:keeper.star,spent:spent.map(u=>u.uid)});
+    return keeper;
+  }
+  function promoteTriples(s,events=[],ids=Object.keys(crew)){
+    if(s.phase!=='prep')return events;
+    for(const id of ids)for(let star=1;star<3;star++){
+      const available=copies(s,id,star);
+      while(available.length>=3)combine(s,available.splice(0,3),events);
+    }
+    return events;
+  }
+  function buy(s,index,events=[]){
+    const id=s.shop[index];
+    if(!canBuy(s,id))return;
+    const unit={uid:'u'+s.nextId++,id,star:1},pair=copies(s,id);
+    s.coins-=crew[id].fee;s.shop[index]=null;
+    if(pair.length<2){s.bench[s.bench.indexOf(null)]=unit;return unit;}
+    let keeper=combine(s,[pair[0],pair[1],unit],events);
+    promoteTriples(s,events,[id]);
+    for(const e of events)if(e.spent.includes(keeper.uid))keeper=locate(s,e.uid)?.unit||keeper;
+    return keeper;
+  }
   function deploy(s,uid,zone,index){if(s.phase!=='prep'||!['field','bench'].includes(zone)||!Number.isInteger(index)||index<0||index>=(zone==='field'?capacity(s):s.bench.length))return false;const from=locate(s,uid);if(!from)return false;const other=s[zone][index];s[from.zone][from.index]=other;s[zone][index]=from.unit;return true;}
-  function levelUp(s){const cost=levelCost[s.level];if(s.phase!=='prep'||!cost||s.coins<cost)return false;s.coins-=cost;s.level++;if(!s.frozen)s.shop=shopRoll(s,true);return true;}
+  function levelUp(s){const cost=levelPrice(s);if(s.phase!=='prep'||cost===null||s.coins<cost)return false;s.coins-=cost;s.level++;if(!s.frozen)s.shop=shopRoll(s,true);return true;}
   function refresh(s){if(s.phase!=='prep'||s.coins<1)return false;s.coins--;s.frozen=false;s.shop=shopRoll(s);return true;}
-  function twin(s,unit){return unit&&unit.star<3&&[...s.bench,...s.field].find(v=>v&&v.uid!==unit.uid&&v.id===unit.id&&v.star===unit.star);}
-  function merge(s,uid){if(s.phase!=='prep')return false;const target=locate(s,uid),extra=twin(s,target?.unit);if(!extra)return false;const other=locate(s,extra.uid);s[other.zone][other.index]=null;target.unit.star++;return true;}
-  function sell(s,uid){if(s.phase!=='prep')return false;const v=locate(s,uid);if(!v)return false;s.coins+=crew[v.unit.id].fee*2**(v.unit.star-1);s[v.zone][v.index]=null;return true;}
+  function sell(s,uid){if(s.phase!=='prep')return false;const v=locate(s,uid);if(!v)return false;s.coins+=refund(v.unit);s[v.zone][v.index]=null;return true;}
   function settle(s,outcome){if(s.phase!=='battle')return;s.stacks={...outcome.stacks};s.hull=Math.max(0,s.hull-outcome.damage);s.history.push({...outcome,wave:s.wave});s.phase='result';}
   function advance(s){if(s.phase!=='result')return false;if(s.wave===s.waves.length-1||s.hull===0){s.phase='end';return true;}s.coins+=income(s);s.wave++;s.phase='prep';if(!s.frozen)s.shop=shopRoll(s);s.frozen=false;return true;}
-  function income(s){return s.lesson?4:[3,3,4,4,5,0][s.wave];}
-  window.CoastRules=Object.freeze({crew,foes,bonds,capacity,levelCost,enabled,locate,fresh,buy,deploy,levelUp,refresh,merge,twin,sell,settle,advance,income});
+  function income(s){if(s.wave>=s.waves.length-1||s.hull===0)return 0;return supplies(s,s.wave+1);}
+  function retry(s){
+    const before=s.beforeWave;
+    if(s.phase!=='result'||before?.wave!==s.wave||s.history.at(-1)?.wave!==s.wave)return false;
+    s.history.pop();s.hull=before.hull;s.stacks={...before.stacks};s.phase='prep';delete s.beforeWave;return true;
+  }
+  window.CoastRules=Object.freeze({crew,foes,bonds,capacity,levelCost,levelPrice,migrateEconomy,supplies,enabled,locate,fresh,buy,canBuy,copies,promoteTriples,refund,deploy,levelUp,refresh,sell,settle,advance,income,retry});
 })();

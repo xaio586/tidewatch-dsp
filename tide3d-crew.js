@@ -53,7 +53,10 @@
       ring:new T.TorusGeometry(1,.12,7,32), lip:new T.TorusGeometry(1,.072,6,36),
       hair:radialShell(T,a=>1.28+.68*(1-Math.cos(a))), hat:radialShell(T,()=>1.65),
       hood:radialShell(T,a=>1.00+.97*(1-Math.cos(a))),
-      gem:new T.OctahedronGeometry(1,0)
+      gem:new T.OctahedronGeometry(1,0),
+      prismBody:tile(T,[[-.54,-.43],[.54,-.43],[-.04,.61]],.46),
+      prismGlint:tile(T,[[-.50,-.405],[-.16,-.405],[-.042,.54]],.012).translate(0,0,.238),
+      prismFacet:tile(T,[[-.11,-.405],[.47,-.405],[-.044,.54]],.012).translate(0,0,.238)
     };
     const materials={
       paint:new T.MeshStandardMaterial({vertexColors:true,roughness:.78,metalness:.04,emissive:0x100d11}),
@@ -143,6 +146,86 @@
     for(const i of [0,n])for(let j=0;j<rows-1;j++){const a=j*(n+1)+i,c=a+n+1;ix.push(a,c,off+a,off+a,c,off+c)}
     const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(verts,3));g.setIndex(ix);g.computeVertexNormals();return g;
   }
+  // Rigid optical glass and its two coloured face coatings share the existing draw batches.
+  function spectralPrism(b,pos,scale,rot,back=0x9c78bc,glint=0xb4fae7,facet=0x83c6de){
+    b.add("prismBody",back,pos,scale,rot,"paint");
+    b.add("prismGlint",glint,pos,scale,rot,"lamp");
+    b.add("prismFacet",facet,pos,scale,rot,"paint");
+  }
+  // Marine survey frames unfold from the pack. One wing marks a senior station,
+  // two wings and the gold cape collar mark a full three-star station.
+  function surveyRig(b,id,p,rank){
+    if(rank<2)return;
+    const T=b.lib.T,third=rank===3,trim=third?C.gold:0x94cdc1,cloth=third?0xb88d54:0x427f79;
+    const claspY=.416;
+    b.box([0,claspY,-.264],[.316,.14,.076],cloth);
+    const sides=third?[-1,1]:[-1];
+    for(const side of sides){
+      const x=side*(third?.475:.448),y=third?.885:.815,z=-.158;
+      const pa=(dx=0,dy=0,dz=0)=>[x+side*dx,y+dy,z+dz];
+      // Broad, short-weather capes make promotions legible even from the back.
+      const panelPoints=[[.04,.064],[.153,.008],[.188,-.137],[.132,-.242],[.047,-.184],[-.028,-.066]];
+      const capePanel=tile(T,panelPoints.map(([dx,dy])=>[side*dx,dy]),.024);
+      const panelPos=[side*.181,.395,-.07];
+      b.add(capePanel,cloth,panelPos,[1,1,1],[.32,side*.52,side*.04]);
+      b.path([[side*.217,.444,-.025],[side*.337,.381,-.098],[side*.353,.309,-.111]],.022,trim,"metal");
+      b.path([[side*.077,.365,-.253],[side*.236,.552,-.262],pa(0,-.125,-.010)],.029,C.navy);
+      b.path([[side*.104,.372,-.262],[side*.262,.569,-.252],pa(0,-.119,.014)],.014,trim,"metal");
+      b.ball(pa(0,-.116,.013),[.054,.048,.047],trim,[],"metal","bead");
+      if(id==="prism"){
+        const sc=third?1.13:1;
+        b.box(pa(0,-.094,0),[.206*sc,.06,.138],C.brass,[0,0,-side*.13],"metal");
+        spectralPrism(b,pa(.012,.046,.014),[.266*sc,.365*sc,.30],[.02,side*.26,-side*.19],
+          third?0xa67fbd:0x8b78b2,side<0?0xc3fae6:0xffda9b,side<0?0x83cce6:0xe69eaf);
+        if(third)spectralPrism(b,pa(.126,-.007,-.042),[.130,.23,.18],[.03,side*.10,-side*.46],0x997eaa,0xffe4a9,0xbeb4ec);
+      }else if(id==="clock"){
+        b.add("barrel",C.brass,pa(0,.008,0),[.142,.076,.142],[HALF,0,0],"metal");
+        b.ball(pa(0,.008,.041),[.122,.123,.018],C.ivory);
+        b.ring(pa(0,.008,.054),[.133,.133,.125],trim,[],"metal");
+        b.path([pa(-.065,-.014,.065),pa(0,.006,.069),pa(.027,.090,.071)],.012,C.ink);
+        b.add("gem",trim,pa(0,-.169,.01),[.044,.074,.035],[],"metal");
+      }else if(id==="lens"){
+        const dish=profile(T,[[.003,-.063],[.075,-.050],[.158,.007],[.163,.033],[.152,.034],[.065,-.024],[.003,-.035]],18);
+        b.add(dish,0xc0d9d8,pa(0,.016,0),[1,1,1],[1.19,side*.22,-side*.18],"metal");
+        b.ring(pa(0,.026,.027),[.162,.147,.15],trim,[.29,side*.19,0],"metal");
+        b.rod(pa(-.11,.070,.036),pa(.018,.036,.133),.011,C.gold,"metal");
+        b.ball(pa(.018,.036,.135),[.035,.035,.037],0xc8fcf0,[],"lamp","bead");
+      }else if(id==="guard"){
+        const outline=[[-.144,.124],[-.044,.15],[.126,.115],[.142,-.008],[.065,-.100],[-.026,-.155],[-.116,-.075]];
+        const shield=tile(T,outline,.053);b.add(shield,trim,pa(0,.012),[1,1,1],[],"metal");b.add(shield,0x596f75,pa(0,.015,.032),[.82,.83,.43]);
+        for(let k=0;k<3;k++)b.rod(pa(-.069,-.050+k*.048,.058),pa(.067,-.009+k*.048,.058),.012,k===1?p.mark:C.ivory,k===1?"lamp":"paint");
+      }else if(id==="notch"){
+        b.ring(pa(0,.013,0),[.152,.152,.151],0x745184,[],"paint");
+        b.ring(pa(0,.013,.006),[.141,.141,.141],p.mark,[],"lamp","lip");
+        for(const direction of [-1,1])b.rod(pa(direction*.089,.107,-.009),pa(direction*.109,.181,-.001),.018,trim,"metal");
+        b.add("gem",C.ivory,pa(0,-.128,.008),[.047,.063,.037],[],"lamp");
+      }else if(id==="fir"){
+        b.rod(pa(0,-.132),pa(0,.167),.018,C.brass,"metal");
+        for(let i=0;i<5;i++){const half=.063+.043*(2-Math.abs(i-2)),yy=-.084+i*.052;
+          b.rod(pa(-half,yy),pa(half,yy),.013,trim,"metal");
+          for(const k of [-1,1])b.add("gem",i%2?0xaedca5:p.mark,pa(k*half,yy+.011,.006),[.027,.037,.024],[],"lamp")}
+      }else if(id==="pole"){
+        b.ring(pa(0,.015),[.155,.155,.14],C.gold,[],"metal");
+        b.ring(pa(0,.018,.005),[.143,.141,.133],p.mark,[.25,.81,side*.27],"lamp","lip");
+        b.add("gem",0x8abac5,pa(0,.021,.028),[.057,.071,.054],[],"paint");
+        b.ball(pa(.116,.102,.034),[.040,.038,.039],C.ivory,[],"lamp","bead");
+      }else if(id==="fft"){
+        const wingPoints=[[-.072,-.128],[-.063,.061],[.152,.195],[.132,.063],[.032,-.004],[.118,-.022],[.061,-.105]];
+        const wing=tile(T,wingPoints.map(([dx,dy])=>[side*dx,dy]),.04);
+        b.add(wing,0x447471,pa(0,.007),[1,1,1]);b.add(wing,p.mark,pa(.010,.026,.024),[.65,.67,.30],[],"lamp");
+        b.rod(pa(-.037,-.104,.03),pa(.115,.142,.03),.012,trim,"metal");
+      }else{
+        for(let i=0;i<4;i++){const xoff=(i-1.5)*.065,hh=.102+.042*i;
+          b.box(pa(xoff,-.090+hh*.5),[.062,hh,.078],i%2?0x82718e:0x6a647d);
+          b.box(pa(xoff,-.085+hh,.010),[.065,.040,.082],i%2?p.mark:C.ivory,[],"lamp")}
+        b.rod(pa(-.146,-.109),pa(.149,-.109),.021,trim,"metal");
+      }
+    }
+    if(third){
+      b.path([[-.172,.455,.068],[-.109,.417,.149],[0,.380,.183],[.105,.418,.152],[.166,.447,.081]],.022,C.gold,"metal");
+      b.add("gem",p.mark,[0,.376,.191],[.039,.046,.025],[],"lamp");
+    }
+  }
   function buildTorso(b,id,p,rank){
     const T=b.lib.T,stock=id==="guard"?1.12:1;
     const coat=profile(T,[[.006,.045],[.189,.047],[.206,.074],[.177,.232],[.189,.349],[.157,.431],[.09,.454],[.002,.455]]);
@@ -178,6 +261,7 @@
       for(const [x,y] of [[.229,.575],[.107,.582]])b.ball([x,y,-.166],[.019,.026,.019],p.mark,[],"lamp","bead");
       b.ball([.155,.404,.117],[.021,.019,.012],p.mark,[],"lamp","bead");
     }
+    surveyRig(b,id,p,rank);
   }
   function buildLeg(b,x,id){
     const pant=id==="prism"?0x675b54:id==="codec"?0x595268:0x405363;
@@ -356,6 +440,16 @@
       const peak=[x+.006,y+.218,z+.047];
       for(const u of [[x-.151,y-.040,z+.077],[x+.147,y-.040,z+.077],[x+.105,y-.043,z-.098]])b.rod(u,peak,.006,C.white,"lamp");
       nozzle=[x+.07,y+.066,z+.085];
+      if(rank>=2){
+        const third=rank===3;
+        b.box([x+.135,y-.044,z-.012],[third?.42:.31,.051,.165],C.navy,[],"paint");
+        b.rod([x-.09,y-.022,z+.078],[x+(third?.34:.265),y-.022,z+.078],.018,C.gold,"metal");
+        spectralPrism(b,[x+.184,y+.09,z+.014],[.212,third?.34:.285,.27],[.04,.25,-.21],0xae80b9,0xffe1ac,0xccafea);
+        if(third){
+          spectralPrism(b,[x+.290,y+.063,z-.045],[.155,.25,.228],[.05,.13,-.48],0x6fa59c,0xbaffcf,0x7ddcce);
+          b.box([x+.246,y-.021,z-.034],[.148,.04,.142],C.brass,[],"metal");
+        }
+      }
     }else if(id==="guard"){
       const x=-.012,y=.11,z=.04;focal=[x,y,z];
       const outline=[[-.211,.167],[-.103,.182],[0,.221],[.116,.174],[.211,.156],[.201,-.038],[.145,-.122],[0,-.216],[-.135,-.146],[-.205,-.053]];

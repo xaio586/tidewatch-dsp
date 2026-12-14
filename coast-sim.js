@@ -22,6 +22,12 @@
   function simulate(s){
     const foes=s.waves[s.wave].map(e=>({...e,hp:e.max,hits:[],finish:null,leak:false,mark:null,reserved:0}));
     const crew=s.field.filter(Boolean).map((u,i)=>({...u,ready:.62+i*.085,locks:[]}));
+    const guide=window.CoastGuide,station=guide&&!(s.phase==='battle'&&!s.beforeWave)?guide.station(s):null;
+    const reading=station?.instrument.evaluate(station.w,station.picks);
+    const reception=reading?{ch:station.ch,w:station.w,title:station.instrument.title,ok:reading.quality===1,quality:reading.quality,reading:reading.reading}:null;
+    const operators={1:['prism'],2:['clock','guard'],3:['pole','clock'],4:['prism','lens'],5:['fft','prism'],6:['notch'],7:['fir','clock'],8:['pole','notch'],10:['guard'],11:['codec','guard']};
+    const processedBy=u=>station&&operators[station.ch].includes(u.id);
+    let supportReady=Boolean(reception?.ok);
     const count=id=>crew.filter(u=>u.id===id).length;
     const stacks={...s.stacks},earned={select:0,fft:0,fold:0,mean:0},seen=new Set(),casts=[],notes=[],stackEvents=[],pending=[],kills={},operations={};
     const note=(t,msg)=>notes.push({t,msg});
@@ -29,6 +35,11 @@
     function priority(a,b,t){return (a.at+a.life-t)-(b.at+b.life-t);}
     function fire(u,e,t,amount,kind,tip,bond,layer=1){
       const event={key:'c'+casts.length,at:t,uid:u.uid,role:u.id,targetId:e.id,kind,layer};casts.push(event);
+      if(processedBy(u)&&kind!=='support'){
+        amount=Math.min(1,amount)+Math.max(0,amount-1)*clamp(reading.processing.efficiency,0,1);
+        tip=R.crew[u.id].name+' · '+reading.reading;
+        if(bond==='mean'&&!reading.processing.parallel&&station.ch===10)bond=null;
+      }
       const value=amount*(1+(u.star-1)*.65);e.reserved+=value;pending.push({due:t+travel,e,value,u,tip,bond});
       operations[u.id]=(operations[u.id]||0)+1;
     }
@@ -40,14 +51,24 @@
         if(e.hp<.001){e.hp=0;e.finish=t;kills[u.id]=(kills[u.id]||0)+1;}
       }
       for(const e of foes)if(e.finish===null&&t>=e.at+e.life){e.finish=t;e.leak=true;note(t,`${R.foes[e.kind].name}抵港 · 港防受损`);}
+      if(supportReady&&t>=1.6&&crew.length){
+        const target=foes.find(e=>e.at<=t&&e.finish===null&&e.hp-e.reserved>.01);
+        if(target){supportReady=false;fire(crew[0],target,t,2,'support','灯塔收到数据 · 支援 '+R.crew[crew[0].id].name+' 追加一次消波',null);}
+      }
       for(const u of crew){
         if(u.ready>t)continue;
         const alive=foes.filter(e=>e.at<=t&&e.finish===null&&e.hp-e.reserved>.01).sort((a,b)=>priority(a,b,t));
         if(!alive.length)continue;
         const id=u.id;let e=alive[0],rest=cooldown[id],base=1.2,tip='',bond=null;
+        if(processedBy(u)&&reading.processing.beats)rest*=reading.processing.beats;
         const pick=kind=>alive.find(v=>v.kind===kind)||e;
         if(id==='prism'){
           e=alive.find(v=>v.mark!==freqAt(v,t))||e;const n=count('lens')?64:16;e.mark=measure(freqAt(e,t),n,!!count('fft'));
+          if(station?.ch===1){
+            const fs=reading.processing.sampleRate;
+            e.mark=Math.abs(((freqAt(e,t)+fs/2)%fs+fs)%fs-fs/2);
+          }
+          if(s.lesson===4&&station?.ch===4){const peaks=reading.processing.peaks.filter(Number.isFinite);if(peaks.length)e.mark=peaks.reduce((a,b)=>Math.abs(a-e.f)<Math.abs(b-e.f)?a:b);else e.mark=null;}
           if(count('fft')){rest*=stacks.fft>=6?.49:stacks.fft>=3?.56:.68;bond='fft';}
           if(n===64)rest*=1.14;tip=`${R.crew[id].name}读到 ${e.mark} Hz${count('fft')?' · 蝶形合并完成':''}`;base=1.28;
         }else if(id==='notch'){
@@ -66,7 +87,7 @@
           e=pick('mirror');const paired=!!count('clock');base=e.kind==='mirror'?(paired?7.2:3.1):1.5;
           if(e.kind==='mirror'){const x=[1,0,2,1,0,2,1,0];tip=`八项卷积输出 ${fold(x)} · ${paired?'首尾配对，四条乘法支路':'直接结构，分两次处理'}`;if(paired){bond='fold';rest*=stacks.fold>=6?.54:stacks.fold>=3?.71:.88;}}
         }else if(id==='guard'){
-          e=pick('noise');const dual=count('guard')>=2,rolling=!!count('clock');base=e.kind==='noise'?(dual?3.7:rolling&&!e.fast?3.1:1.15):1.45;
+          e=pick('noise');const dual=count('guard')>=2&&(station?.ch!==10||reading.processing.parallel),rolling=!!count('clock');base=e.kind==='noise'?(dual?3.7:rolling&&!e.fast?3.1:1.15):1.45;
           const n=Math.floor(t*2),read=sample(s.seed,n,0,e.fast);
           if(dual){bond='mean';rest*=stacks.mean>=6?.56:stacks.mean>=3?.76:1;const second=sample(s.seed,n,1,e.fast);tip=`同刻两次独立读数 ${read.toFixed(2)}、${second.toFixed(2)} · 平均 ${((read+second)/2).toFixed(2)}`;}
           else if(rolling&&e.kind==='noise'){const prev=sample(s.seed,n-1,0,e.fast);tip=`前后两拍 ${prev.toFixed(2)}、${read.toFixed(2)} · 平均 ${((prev+read)/2).toFixed(2)}`;}
@@ -86,6 +107,7 @@
     }
     const leaks=foes.filter(e=>e.leak),damage=leaks.reduce((n,e)=>n+(e.kind==='boss'?3:1),0),duration=Math.max(...foes.map(e=>e.finish??end))+.95;
     const result={clean:foes.length-leaks.length,total:foes.length,damage,stacks,earned,kills,operations,leaks:leaks.map(e=>e.kind)};
+    if(reception)result.reception=reception;
     return {foes,casts,notes,stackEvents,duration,result,initial:{...s.stacks}};
   }
   function frame(b,t){
